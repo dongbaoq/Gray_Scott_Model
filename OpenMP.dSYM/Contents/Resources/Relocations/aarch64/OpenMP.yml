@@ -1,0 +1,5 @@
+---
+triple:          'arm64-apple-darwin'
+binary-path:     '/Users/donghyunpark/Documents/C++ project/Gray_Scott_Model/OpenMP'
+relocations:     []
+...
