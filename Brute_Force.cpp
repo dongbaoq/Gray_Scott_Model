@@ -15,7 +15,7 @@ inline int IDX(int x, int y, int width) {
 template<typename GeomType>
 void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
     DS_timer timer(1);
-    timer.setTimerName(0, "Brute-Force method");
+    timer.setTimerName(0, "OpenMP method");
 
     const int total_cells = cfg.N * cfg.N;
     
@@ -39,15 +39,11 @@ void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
             V_current[IDX(wrap_x, wrap_y, cfg.N)] = 0.25;
         }
     }
-
-    std::cout << "Starting simulation on a Torus manifold: " << cfg.N << "x" << cfg.N << " grid, " 
+    std::cout << "Starting simulation on a manifold: " << cfg.N << "x" << cfg.N << " grid, " 
               << cfg.iterations << " iterations.\n";
-    
-    
 
     timer.onTimer(0);
     for (int t = 0; t < cfg.iterations; ++t) {
-        
         for (int y = 1; y < cfg.N - 1; ++y) {
             for (int x = 1; x < cfg.N - 1; ++x) {
                 
@@ -57,12 +53,12 @@ void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
 
                 double theta = geometry.getTheta(y);
 
-                double laplacian_U = computeLaplacian(U_current[i], U_current[IDX(x - 1, y, cfg.N)], U_current[IDX(x + 1, y, cfg.N)], 
-                                                      U_current[IDX(x, y - 1, cfg.N)], U_current[IDX(x, y + 1, cfg.N)], 
+                double laplacian_U = computeLaplacian(U_current[i], U_current[IDX(x, y + 1, cfg.N)], U_current[IDX(x, y - 1, cfg.N)], 
+                                                      U_current[IDX(x - 1, y, cfg.N)], U_current[IDX(x + 1, y, cfg.N)], 
                                                       theta, geometry);
                                      
-                double laplacian_V = computeLaplacian(V_current[i], V_current[IDX(x - 1, y, cfg.N)], V_current[IDX(x + 1, y, cfg.N)], 
-                                                      V_current[IDX(x, y - 1, cfg.N)], V_current[IDX(x, y + 1, cfg.N)], 
+                double laplacian_V = computeLaplacian(V_current[i], V_current[IDX(x, y + 1, cfg.N)], V_current[IDX(x, y - 1, cfg.N)], 
+                                                      V_current[IDX(x - 1, y, cfg.N)], V_current[IDX(x + 1, y, cfg.N)], 
                                                       theta, geometry);
                 double reaction = u * v * v;
                 double du = (cfg.Du * laplacian_U) - reaction + cfg.F * (1.0 - u);
@@ -77,33 +73,59 @@ void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
         // 2. TOP AND BOTTOM ROWS (Includes all 4 corners)
         // ==========================================
         for (int x = 0; x < cfg.N; ++x) {
-            // Ask the geometry how to handle the X boundaries!
-            int x_left  = getLeft(x, cfg.N, geometry);
-            int x_right = getRight(x, cfg.N, geometry);
-
-            // --- PROCESS TOP ROW (y = 0) ---
-            int y_top    = 0;
-            int up_top   = getUp(y_top, cfg.N, geometry);
-            int down_top = getDown(y_top, cfg.N, geometry);
-            int i_top    = IDX(x, y_top, cfg.N);
             
+            // --- PROCESS TOP ROW (y = 0) ---
+            int y_top = 0;
+            Coord up_t    = getUp(x, y_top, cfg.N, geometry);
+            Coord down_t  = getDown(x, y_top, cfg.N, geometry);
+            Coord left_t  = getLeft(x, y_top, cfg.N, geometry);
+            Coord right_t = getRight(x, y_top, cfg.N, geometry);
+            
+            int i_top = IDX(x, y_top, cfg.N);
             double u_t = U_current[i_top], v_t = V_current[i_top];
-            double lap_U_t = computeLaplacian(u_t, U_current[IDX(x, up_top, cfg.N)], U_current[IDX(x, down_top, cfg.N)], U_current[IDX(x_left, y_top, cfg.N)], U_current[IDX(x_right, y_top, cfg.N)], geometry.getTheta(y_top), geometry);
-            double lap_V_t = computeLaplacian(v_t, V_current[IDX(x, up_top, cfg.N)], V_current[IDX(x, down_top, cfg.N)], V_current[IDX(x_left, y_top, cfg.N)], V_current[IDX(x_right, y_top, cfg.N)], geometry.getTheta(y_top), geometry);
+            
+            double lap_U_t = computeLaplacian(
+                u_t, 
+                U_current[IDX(up_t.x, up_t.y, cfg.N)], U_current[IDX(down_t.x, down_t.y, cfg.N)], 
+                U_current[IDX(left_t.x, left_t.y, cfg.N)], U_current[IDX(right_t.x, right_t.y, cfg.N)], 
+                geometry.getTheta(y_top), geometry
+            );
+            
+            double lap_V_t = computeLaplacian(
+                v_t, 
+                V_current[IDX(up_t.x, up_t.y, cfg.N)], V_current[IDX(down_t.x, down_t.y, cfg.N)], 
+                V_current[IDX(left_t.x, left_t.y, cfg.N)], V_current[IDX(right_t.x, right_t.y, cfg.N)], 
+                geometry.getTheta(y_top), geometry
+            );
             
             double react_t = u_t * v_t * v_t;
             U_next[i_top] = u_t + ((cfg.Du * lap_U_t) - react_t + cfg.F * (1.0 - u_t)) * cfg.dt;
             V_next[i_top] = v_t + ((cfg.Dv * lap_V_t) + react_t - (cfg.F + cfg.k) * v_t) * cfg.dt;
 
+
             // --- PROCESS BOTTOM ROW (y = N - 1) ---
             int y_bottom = cfg.N - 1;
-            int up_bot   = getUp(y_bottom, cfg.N, geometry);
-            int down_bot = getDown(y_bottom, cfg.N, geometry);
-            int i_bot    = IDX(x, y_bottom, cfg.N);
+            Coord up_b    = getUp(x, y_bottom, cfg.N, geometry);
+            Coord down_b  = getDown(x, y_bottom, cfg.N, geometry);
+            Coord left_b  = getLeft(x, y_bottom, cfg.N, geometry);
+            Coord right_b = getRight(x, y_bottom, cfg.N, geometry);
             
+            int i_bot = IDX(x, y_bottom, cfg.N);
             double u_b = U_current[i_bot], v_b = V_current[i_bot];
-            double lap_U_b = computeLaplacian(u_b, U_current[IDX(x, up_bot, cfg.N)], U_current[IDX(x, down_bot, cfg.N)], U_current[IDX(x_left, y_bottom, cfg.N)], U_current[IDX(x_right, y_bottom, cfg.N)], geometry.getTheta(y_bottom), geometry);
-            double lap_V_b = computeLaplacian(v_b, V_current[IDX(x, up_bot, cfg.N)], V_current[IDX(x, down_bot, cfg.N)], V_current[IDX(x_left, y_bottom, cfg.N)], V_current[IDX(x_right, y_bottom, cfg.N)], geometry.getTheta(y_bottom), geometry);
+            
+            double lap_U_b = computeLaplacian(
+                u_b, 
+                U_current[IDX(up_b.x, up_b.y, cfg.N)], U_current[IDX(down_b.x, down_b.y, cfg.N)], 
+                U_current[IDX(left_b.x, left_b.y, cfg.N)], U_current[IDX(right_b.x, right_b.y, cfg.N)], 
+                geometry.getTheta(y_bottom), geometry
+            );
+            
+            double lap_V_b = computeLaplacian(
+                v_b, 
+                V_current[IDX(up_b.x, up_b.y, cfg.N)], V_current[IDX(down_b.x, down_b.y, cfg.N)], 
+                V_current[IDX(left_b.x, left_b.y, cfg.N)], V_current[IDX(right_b.x, right_b.y, cfg.N)], 
+                geometry.getTheta(y_bottom), geometry
+            );
             
             double react_b = u_b * v_b * v_b;
             U_next[i_bot] = u_b + ((cfg.Du * lap_U_b) - react_b + cfg.F * (1.0 - u_b)) * cfg.dt;
@@ -114,33 +136,60 @@ void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
         // 3. LEFT AND RIGHT COLUMNS (Skipping corners)
         // ==========================================
         for (int y = 1; y < cfg.N - 1; ++y) {
-            int y_up   = y + 1;
-            int y_down = y - 1;
             double theta = geometry.getTheta(y);
 
             // --- PROCESS LEFT COLUMN (x = 0) ---
             int x_left_col = 0;
-            int left_l     = getLeft(x_left_col, cfg.N, geometry);
-            int right_l    = getRight(x_left_col, cfg.N, geometry); // Will just be 1
-            int i_l        = IDX(x_left_col, y, cfg.N);
+            Coord up_l    = getUp(x_left_col, y, cfg.N, geometry);
+            Coord down_l  = getDown(x_left_col, y, cfg.N, geometry);
+            Coord left_l  = getLeft(x_left_col, y, cfg.N, geometry);
+            Coord right_l = getRight(x_left_col, y, cfg.N, geometry);
             
+            int i_l = IDX(x_left_col, y, cfg.N);
             double u_l = U_current[i_l], v_l = V_current[i_l];
-            double lap_U_l = computeLaplacian(u_l, U_current[IDX(x_left_col, y_up, cfg.N)], U_current[IDX(x_left_col, y_down, cfg.N)], U_current[IDX(left_l, y, cfg.N)], U_current[IDX(right_l, y, cfg.N)], theta, geometry);
-            double lap_V_l = computeLaplacian(v_l, V_current[IDX(x_left_col, y_up, cfg.N)], V_current[IDX(x_left_col, y_down, cfg.N)], V_current[IDX(left_l, y, cfg.N)], V_current[IDX(right_l, y, cfg.N)], theta, geometry);
+            
+            double lap_U_l = computeLaplacian(
+                u_l, 
+                U_current[IDX(up_l.x, up_l.y, cfg.N)], U_current[IDX(down_l.x, down_l.y, cfg.N)], 
+                U_current[IDX(left_l.x, left_l.y, cfg.N)], U_current[IDX(right_l.x, right_l.y, cfg.N)], 
+                theta, geometry
+            );
+            
+            double lap_V_l = computeLaplacian(
+                v_l, 
+                V_current[IDX(up_l.x, up_l.y, cfg.N)], V_current[IDX(down_l.x, down_l.y, cfg.N)], 
+                V_current[IDX(left_l.x, left_l.y, cfg.N)], V_current[IDX(right_l.x, right_l.y, cfg.N)], 
+                theta, geometry
+            );
             
             double react_l = u_l * v_l * v_l;
             U_next[i_l] = u_l + ((cfg.Du * lap_U_l) - react_l + cfg.F * (1.0 - u_l)) * cfg.dt;
             V_next[i_l] = v_l + ((cfg.Dv * lap_V_l) + react_l - (cfg.F + cfg.k) * v_l) * cfg.dt;
 
+
             // --- PROCESS RIGHT COLUMN (x = N - 1) ---
             int x_right_col = cfg.N - 1;
-            int left_r      = getLeft(x_right_col, cfg.N, geometry); // Will just be N-2
-            int right_r     = getRight(x_right_col, cfg.N, geometry);
-            int i_r         = IDX(x_right_col, y, cfg.N);
+            Coord up_r    = getUp(x_right_col, y, cfg.N, geometry);
+            Coord down_r  = getDown(x_right_col, y, cfg.N, geometry);
+            Coord left_r  = getLeft(x_right_col, y, cfg.N, geometry);
+            Coord right_r = getRight(x_right_col, y, cfg.N, geometry);
             
+            int i_r = IDX(x_right_col, y, cfg.N);
             double u_r = U_current[i_r], v_r = V_current[i_r];
-            double lap_U_r = computeLaplacian(u_r, U_current[IDX(x_right_col, y_up, cfg.N)], U_current[IDX(x_right_col, y_down, cfg.N)], U_current[IDX(left_r, y, cfg.N)], U_current[IDX(right_r, y, cfg.N)], theta, geometry);
-            double lap_V_r = computeLaplacian(v_r, V_current[IDX(x_right_col, y_up, cfg.N)], V_current[IDX(x_right_col, y_down, cfg.N)], V_current[IDX(left_r, y, cfg.N)], V_current[IDX(right_r, y, cfg.N)], theta, geometry);
+            
+            double lap_U_r = computeLaplacian(
+                u_r, 
+                U_current[IDX(up_r.x, up_r.y, cfg.N)], U_current[IDX(down_r.x, down_r.y, cfg.N)], 
+                U_current[IDX(left_r.x, left_r.y, cfg.N)], U_current[IDX(right_r.x, right_r.y, cfg.N)], 
+                theta, geometry
+            );
+            
+            double lap_V_r = computeLaplacian(
+                v_r, 
+                V_current[IDX(up_r.x, up_r.y, cfg.N)], V_current[IDX(down_r.x, down_r.y, cfg.N)], 
+                V_current[IDX(left_r.x, left_r.y, cfg.N)], V_current[IDX(right_r.x, right_r.y, cfg.N)], 
+                theta, geometry
+            );
             
             double react_r = u_r * v_r * v_r;
             U_next[i_r] = u_r + ((cfg.Du * lap_U_r) - react_r + cfg.F * (1.0 - u_r)) * cfg.dt;
@@ -151,7 +200,8 @@ void simulateGrayScott(const Config& cfg, const GeomType& geometry) {
         V_current.swap(V_next);
 
         // Call the external save function
-        if (t % (cfg.iterations / 50) == 0) {
+        if (t % (cfg.iterations / 25) == 0) {
+            printf("Completed [%d%%] of iterations...\n", (t * 100) / cfg.iterations);
             saveToCSV(V_current, cfg.N, t);
         }
     }
