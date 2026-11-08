@@ -10,3 +10,5 @@ each parameter indicates
 - $D_u$ : diffusion parameter. How chemical naturally spread out into neighboring space.
 - $uv^2$ : reaction term. 
 - $F, k$ : Feed and kill part. Chemical $u$ is constantly fed into the system at rate $F$, while $v$ decays at rate $(F+k)$
+
+I want to implement this computation with parallel computation: OpenMP! You could see visualizations in various supports; plane, sphere, and torus.
